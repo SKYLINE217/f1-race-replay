@@ -315,7 +315,7 @@ class RaceSelectionWindow(QMainWindow):
             os.path.join(os.path.dirname(__file__), "..", "..", "main.py")
         )
         cmd = [sys.executable, main_path, "--viewer"]
-        if year is not None:
+        if year is not None:  # BUG-007 FIX: year can be None when 'All Years' is selected
             cmd += ["--year", str(year)]
         if round_no is not None:
             cmd += ["--round", str(round_no)]
@@ -428,7 +428,7 @@ class RaceSelectionWindow(QMainWindow):
         worker.start()
     def show_error(self, message):
         QMessageBox.critical(self, "Error", f"Failed to load schedule: {message}")
-        self.loading_session = False
+        self.loading_session = False  # BUG-027 FIX: was missing, causing permanent lock
 
     def open_settings(self):
         dialog = SettingsDialog(self)

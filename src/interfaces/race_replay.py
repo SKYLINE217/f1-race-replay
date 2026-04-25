@@ -539,13 +539,14 @@ class F1RaceReplayWindow(arcade.Window):
             
             if self.show_driver_labels or is_selected:
                 # Find closest point index on reference track (Optimized KD-Tree)
-                _, idx = self.track_tree.query([pos["x"], pos["y"]])
-                idx = int(idx)
+                # BUG-005 FIX: renamed from idx to kd_idx to avoid shadowing the frame-index idx
+                _, kd_idx = self.track_tree.query([pos["x"], pos["y"]])
+                kd_idx = int(kd_idx)
                 
                 # Get normal vector in world space
-                nx = self._ref_nx[idx]
+                nx = self._ref_nx[kd_idx]
 
-                ny = self._ref_ny[idx]
+                ny = self._ref_ny[kd_idx]
                 
                 # Rotate normal to screen space
                 if self._rot_rad:

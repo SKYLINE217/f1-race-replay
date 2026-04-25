@@ -22,6 +22,8 @@ class TelemetryStreamServer:
 
   def start(self):
     self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # BUG-006 FIX: allow immediate reuse of port after crash/restart
+    self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     self.server_socket.bind((self.host, self.port))
     self.server_socket.listen(5)
     self.running = True
@@ -176,3 +178,5 @@ class TelemetryStreamClient(QThread):
     self.connected = False
     if self.socket:
       self.socket.close()
+    # BUG-011 FIX: signal the Qt event loop to exit so QThread terminates properly
+    self.quit()

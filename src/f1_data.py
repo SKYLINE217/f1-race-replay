@@ -3,7 +3,8 @@ import os
 import pickle
 import sys
 from datetime import timedelta, date
-from multiprocessing import Pool, cpu_count
+from concurrent.futures import ThreadPoolExecutor
+from multiprocessing import cpu_count
 
 import fastf1
 import fastf1.plotting
@@ -98,6 +99,9 @@ def _process_single_driver(args):
         drs_all.append(drs_lap)
         throttle_all.append(throttle_lap)
         brake_all.append(brake_lap)
+
+        # BUG-003 FIX: accumulate race distance so each next lap starts where this one ended
+        total_dist_so_far += float(d_lap[-1]) if len(d_lap) > 0 else 0.0
 
     if not t_all:
         return None
@@ -573,10 +577,11 @@ def get_race_telemetry(session, session_type="R"):
         (driver_no, session, driver_codes[driver_no]) for driver_no in drivers
     ]
 
+    # BUG-002 FIX: ThreadPoolExecutor avoids pickling the session object (Pool fails on Windows)
     num_processes = min(cpu_count(), len(drivers))
 
-    with Pool(processes=num_processes) as pool:
-        results = pool.map(_process_single_driver, driver_args)
+    with ThreadPoolExecutor(max_workers=num_processes) as executor:
+        results = list(executor.map(_process_single_driver, driver_args))
 
     # Process results
     for result in results:
@@ -709,7 +714,7 @@ def get_race_telemetry(session, session_type="R"):
                 seconds = (time_val - session.t0_date).total_seconds()
             msg_time = seconds - global_t_min
 
-            if msg_time > 0.0:
+            if msg_time >= 0.0:  # BUG-009 FIX: was > 0.0, which dropped t=0 race-start events
                 formatted_rc_messages.append({
                     "time": round(msg_time, 3),
                     "category": _safe_str(msg.get("Category", "")),
@@ -1203,8 +1208,9 @@ def get_driver_quali_telemetry(session, driver_code: str, quali_segment: str):
         frames.append(frame_payload)
 
     # Set the time of the final frame to the exact lap time
-
-    frames[-1]["t"] = round(parse_time_string(str(fastest_lap["LapTime"])), 3)
+    # BUG-010 FIX: guard against empty frames list
+    if frames:
+        frames[-1]["t"] = round(parse_time_string(str(fastest_lap["LapTime"])), 3)
 
     sector_times = {
         "sector1": parse_time_string(str(fastest_lap.get("Sector1Time")))
@@ -1244,7 +1250,7 @@ def _process_quali_driver(args):
     driver_telemetry_data = {}
 
     max_speed = 0.0
-    min_speed = 0.0
+    min_speed = float('inf')  # BUG-012 FIX: was 0.0, making real minimum always 0
 
     for segment in ["Q1", "Q2", "Q3"]:
         try:
@@ -1256,7 +1262,7 @@ def _process_quali_driver(args):
             # Update global max/min speed
             if segment_telemetry["max_speed"] > max_speed:
                 max_speed = segment_telemetry["max_speed"]
-            if segment_telemetry["min_speed"] < min_speed or min_speed == 0.0:
+            if segment_telemetry["min_speed"] < min_speed:  # BUG-012 FIX: removed or min_speed==0.0 guard
                 min_speed = segment_telemetry["min_speed"]
 
         except ValueError:
@@ -1311,7 +1317,7 @@ def get_quali_telemetry(session, session_type="Q"):
     telemetry_data = {}
 
     max_speed = 0.0
-    min_speed = 0.0
+    min_speed = float('inf')  # BUG-012 FIX
 
     driver_codes = {
         num: session.get_driver(num)["Abbreviation"] for num in session.drivers
@@ -1323,10 +1329,11 @@ def get_quali_telemetry(session, session_type="Q"):
 
     print(f"Processing {len(session.drivers)} drivers in parallel...")
 
+    # BUG-002 FIX: ThreadPoolExecutor avoids pickling the session object (Pool fails on Windows)
     num_processes = min(cpu_count(), len(session.drivers))
 
-    with Pool(processes=num_processes) as pool:
-        results = pool.map(_process_quali_driver, driver_args)
+    with ThreadPoolExecutor(max_workers=num_processes) as executor:
+        results = list(executor.map(_process_quali_driver, driver_args))
     for result in results:
         driver_code = result["driver_code"]
         telemetry_data[driver_code] = {
@@ -1336,7 +1343,7 @@ def get_quali_telemetry(session, session_type="Q"):
 
         if result["max_speed"] > max_speed:
             max_speed = result["max_speed"]
-        if result["min_speed"] < min_speed or min_speed == 0.0:
+        if result["min_speed"] < min_speed:  # BUG-012 FIX: use float('inf') baseline above
             min_speed = result["min_speed"]
 
     # Save to the compute_data directory
@@ -1399,7 +1406,7 @@ def get_race_weekends_by_place(place):
     weekends=[]
     current_year=date.today().year
 
-    for year in range(2018,current_year): #Edit according to data availability (current data till last year)
+    for year in range(2018, current_year + 1):  # BUG-007b FIX: was range(2018, current_year) — excluded current year
         try:
             schedule=fastf1.get_event_schedule(year)
         except Exception:
@@ -1422,12 +1429,14 @@ def get_race_weekends_by_place(place):
                 })
     return weekends
 
-def get_all_unique_race_names(start_year=2018, end_year=2025): #update as necessary
+def get_all_unique_race_names(start_year=2018, end_year=None):  # BUG-008 FIX: was hardcoded end_year=2025
     "Return a list of all unique race locations"
     enable_cache()
-    race_names=set()
-    
-    for year in range(start_year, end_year+1):
+    race_names = set()
+    if end_year is None:
+        end_year = date.today().year  # BUG-008 FIX: dynamically use current year
+
+    for year in range(start_year, end_year + 1):
         try:
             schedule=fastf1.get_event_schedule(year)
         except Exception:

@@ -7,6 +7,7 @@ DRS, investigations) as a scrolling feed synced to replay time.
 
 import sys
 import math
+from html import escape as html_escape  # BUG-009 FIX: needed to sanitise raw FIA message strings
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QLabel, QTextBrowser
 )
@@ -243,7 +244,8 @@ class RaceControlFeedWindow(PitWallWindow):
         """Append a formatted event to the text browser."""
         icon_color = _accent_for_event(event)
         time_str = _format_time(event["time"])
-        message = event.get("message", "")
+        # BUG-009 FIX: escape raw strings before inserting into HTML to prevent layout corruption
+        message = html_escape(event.get("message", ""))
         sector = _clean_sector(event.get("sector", ""))
         
         sector_html = f'<br><span style="color: {_TEXT_DIMMED}; font-size: 11px;">Sector {sector}</span>' if sector else ""

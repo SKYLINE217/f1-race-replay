@@ -133,8 +133,10 @@ if __name__ == "__main__":
 
   if "--list-rounds" in sys.argv:
     list_rounds(year)
+    sys.exit(0)  # BUG-015 FIX: was falling through to launch the GUI
   elif "--list-sprints" in sys.argv:
     list_sprints(year)
+    sys.exit(0)  # BUG-015 FIX
   else:
     playback_speed = 1
 
